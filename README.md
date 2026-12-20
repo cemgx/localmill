@@ -1,6 +1,6 @@
 # Localmill
 
-Localmill is an offline desktop toolbox for everyday PDF, video, audio, image, and privacy tasks. Everything runs directly on your machine—no file uploads, no size caps, no accounts, and no network requests.
+Localmill is an offline desktop toolbox for everyday PDF, video, audio, image, and privacy tasks. Everything runs directly on your machine-no file uploads, no size caps, no accounts, and no network requests.
 
 ![Localmill Home (Dark Mode)](docs/screenshots/home-dark.png)
 
@@ -15,7 +15,7 @@ Localmill is an offline desktop toolbox for everyday PDF, video, audio, image, a
 ### Prerequisites
 
 - **Python 3.10+**
-- **FFmpeg** *(optional, required only for Video and Audio tools—all PDF, Image, and Privacy tools work without it)*
+- **FFmpeg** *(optional, required only for Video and Audio tools-all PDF, Image, and Privacy tools work without it)*
 - **Windows:** Edge WebView2 Runtime (pre-installed on Windows 10/11)
 
 ### Windows
