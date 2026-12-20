@@ -1,0 +1,153 @@
+﻿<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ app_name }}</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <script>
+    window.__LV_TOKEN__ = "{{ session_token }}";
+    window.__LV_OUTPUT_DIR__ = {{ default_output_dir | tojson }};
+    window.__LV_APP_NAME__ = {{ app_name | tojson }};
+  </script>
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand" id="brandHome" role="button" tabindex="0">
+      <div class="brand-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2L4 5v6c0 5.55 3.84 10.74 8 12 4.16-1.26 8-6.45 8-12V5l-8-3z"/>
+          <path d="M9 12l2 2 4-4"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-title" id="brandTitle">{{ app_name }}</div>
+        <div class="brand-sub">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span id="brandSubText">%100 Çevrimdışı • Yerel Motor</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="search-wrap">
+      <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+      </svg>
+      <input
+        type="text"
+        id="searchInput"
+        placeholder="Araç ara... (örn: pdf birleştir, mp4 kırp, exif, zip)"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <button type="button" class="search-clear hidden" id="searchClearBtn" aria-label="Clear">✕</button>
+      <kbd class="kbd" id="searchKbd">Ctrl K</kbd>
+    </div>
+
+    <div class="top-actions">
+      <button type="button" class="icon-btn" id="outputDirBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+        </svg>
+        <span class="btn-label" id="outputDirLabel">Çıktı Klasörü</span>
+      </button>
+
+      <button type="button" class="lang-toggle" id="langBtn" aria-label="Switch language">
+        <span class="lang-opt" data-lang="tr">TR</span>
+        <span class="lang-opt" data-lang="en">EN</span>
+        <span class="lang-thumb" aria-hidden="true"></span>
+      </button>
+
+      <button type="button" class="icon-btn only-icon" id="themeBtn" aria-label="Toggle theme">
+        <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="ffmpeg-banner hidden" id="ffmpegBanner">
+      <div class="ffmpeg-banner-dot">!</div>
+      <div class="ffmpeg-banner-text" id="ffmpegBannerText"></div>
+    </div>
+
+    <section class="category-bar" id="categoryBar" role="tablist">
+      <button type="button" class="cat-pill active" data-cat="all" role="tab">
+        <span class="cat-label" data-i18n-cat="all">Tümü</span>
+        <span class="cat-count" id="count-all">0</span>
+      </button>
+      <button type="button" class="cat-pill" data-cat="favorites" role="tab">
+        <span class="cat-star" aria-hidden="true">★</span>
+        <span class="cat-label" data-i18n-cat="favorites">Favoriler</span>
+        <span class="cat-count" id="count-favorites">0</span>
+      </button>
+      <button type="button" class="cat-pill" data-cat="pdf" role="tab">
+        <span class="cat-label" data-i18n-cat="pdf">PDF</span>
+        <span class="cat-count" id="count-pdf">0</span>
+      </button>
+      <button type="button" class="cat-pill" data-cat="video" role="tab">
+        <span class="cat-label" data-i18n-cat="video">Video</span>
+        <span class="cat-count" id="count-video">0</span>
+      </button>
+      <button type="button" class="cat-pill" data-cat="audio" role="tab">
+        <span class="cat-label" data-i18n-cat="audio">Ses &amp; MP3</span>
+        <span class="cat-count" id="count-audio">0</span>
+      </button>
+      <button type="button" class="cat-pill" data-cat="image" role="tab">
+        <span class="cat-label" data-i18n-cat="image">Görsel</span>
+        <span class="cat-count" id="count-image">0</span>
+      </button>
+      <button type="button" class="cat-pill" data-cat="privacy" role="tab">
+        <span class="cat-label" data-i18n-cat="privacy">Gizlilik &amp; Araçlar</span>
+        <span class="cat-count" id="count-privacy">0</span>
+      </button>
+    </section>
+
+    <section class="tools-grid" id="toolsGrid"></section>
+
+    <div class="empty-state hidden" id="emptyState">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" width="42" height="42">
+          <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+        </svg>
+      </div>
+      <h3 id="emptyTitle">Sonuç bulunamadı</h3>
+      <p id="emptyDesc">Farklı bir anahtar kelime deneyin veya tüm kategorilere dönün.</p>
+    </div>
+  </main>
+
+  <!-- Tool Workspace Modal -->
+  <div class="modal-backdrop" id="modalBackdrop" aria-hidden="true">
+    <div class="modal" id="toolModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <div class="modal-icon" id="modalIcon"></div>
+          <div class="modal-title-text">
+            <h2 id="modalTitle">Araç</h2>
+            <p id="modalDesc">Açıklama</p>
+          </div>
+        </div>
+        <button type="button" class="close-btn" id="closeModalBtn" aria-label="Close">✕</button>
+      </div>
+
+      <div class="modal-body" id="modalBody"></div>
+
+      <div class="modal-footer" id="modalFooter">
+        <button type="button" class="out-path-hint" id="outPathHint"></button>
+        <div class="footer-btns">
+          <button type="button" class="btn btn-ghost" id="cancelBtn">Kapat</button>
+          <button type="button" class="btn btn-primary" id="runBtn">
+            <span class="btn-text">İşlemi Başlat</span>
+            <span class="spinner hidden"></span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+﻿flask
+pywebview
+pymupdf
+pillow
+qrcode
+cryptography
