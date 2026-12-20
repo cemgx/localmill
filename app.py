@@ -27,7 +27,11 @@ from werkzeug.serving import make_server
 import engines
 
 APP_NAME = "Localmill"
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if getattr(sys, "frozen", False):
+    BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(sys.executable)))
+else:
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+ICON_PATH = os.path.join(BASE_DIR, "assets", "localmill.ico")
 SESSION_TOKEN = secrets.token_hex(16)
 TEMP_UPLOAD_DIR = tempfile.mkdtemp(prefix="localmill_")
 
@@ -378,6 +382,24 @@ def start_local_server():
 
 
 def main():
+    if os.environ.get("LV_SMOKE_TEST") == "1":
+        # Internal frozen-bundle self-test (verifies templates, engines, and webview runtime)
+        client = app.test_client()
+        assert client.get("/").status_code == 200
+        assert client.get("/api/health").status_code == 200
+        engines._fitz()
+        engines._pil()
+        engines._qrcode()
+        engines._crypto()
+        import webview  # noqa: F401
+        if os.name == "nt":
+            from webview.platforms import edgechromium  # noqa: F401
+        flag = os.environ.get("LV_SMOKE_OUT")
+        if flag:
+            with open(flag, "w", encoding="utf-8") as f:
+                f.write("OK")
+        return
+
     server, server_thread, port = start_local_server()
     url = f"http://127.0.0.1:{port}"
 
@@ -424,6 +446,8 @@ def main():
             "private_mode": False,
             "storage_path": storage_dir,
         }
+        if os.path.isfile(ICON_PATH):
+            start_kwargs["icon"] = ICON_PATH
         if os.name == "nt":
             start_kwargs["gui"] = "edgechromium"
 

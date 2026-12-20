@@ -1,6 +1,8 @@
 # Localmill
 
-Localmill is an offline desktop toolbox for everyday PDF, video, audio, image, and privacy tasks. Everything runs directly on your machine-no file uploads, no size caps, no accounts, and no network requests.
+Localmill is an offline desktop toolbox for everyday PDF, video, audio, image, and privacy tasks. Everything runs directly on your machine - no file uploads, no size caps, no accounts, and no network requests.
+
+**[Download for Windows (.exe)](https://github.com/cemgx/localmill/releases/download/v1.0.0/Localmill-v1.0.0-win-x64.exe)** · **[All Releases](https://github.com/cemgx/localmill/releases/latest)**
 
 ![Localmill Home (Dark Mode)](docs/screenshots/home-dark.png)
 
@@ -10,17 +12,34 @@ Localmill is an offline desktop toolbox for everyday PDF, video, audio, image, a
 
 ---
 
-## Getting Started
+## Installation and Running
 
-### Prerequisites
+### Option 1: Standalone Windows App (Recommended)
+
+No Python installation or setup wizard is required.
+
+1. Download **[Localmill-v1.0.0-win-x64.exe](https://github.com/cemgx/localmill/releases/download/v1.0.0/Localmill-v1.0.0-win-x64.exe)** from the [Releases page](https://github.com/cemgx/localmill/releases/latest).
+2. Double-click `Localmill-v1.0.0-win-x64.exe` to launch the app.
+   - Because this is an unsigned open-source build, Windows SmartScreen may show a warning on first run. Click **More info**, then **Run anyway**.
+3. *(Optional, for Video & Audio tools only)* Install FFmpeg once in PowerShell:
+
+```powershell
+winget install Gyan.FFmpeg
+```
+
+   All PDF, Image, and Privacy tools work immediately without FFmpeg.
+
+---
+
+### Option 2: Run or Build from Source (Windows, macOS, Linux)
+
+#### Prerequisites
 
 - **Python 3.10+**
-- **FFmpeg** *(optional, required only for Video and Audio tools-all PDF, Image, and Privacy tools work without it)*
+- **FFmpeg** *(optional, required only for Video and Audio tools)*
 - **Windows:** Edge WebView2 Runtime (pre-installed on Windows 10/11)
 
-### Windows
-
-1. Clone the repository and create a virtual environment:
+#### Windows
 
 ```powershell
 git clone https://github.com/cemgx/localmill.git
@@ -28,27 +47,12 @@ cd localmill
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-```
-
-2. Install FFmpeg for video and audio tools (one-time setup):
-
-```powershell
-winget install Gyan.FFmpeg
-```
-
-   *(Restart your terminal after installing so `ffmpeg` is available on `PATH`, or place it in `C:\ffmpeg\bin\`.)*
-
-3. Launch Localmill:
-   - **Windowed (no console):** double-click `Localmill.vbs` (you can also pin a shortcut to your Desktop or Start menu).
-   - **From terminal:**
-
-```powershell
 python app.py
 ```
 
-### macOS and Linux
+*(You can also double-click `Localmill.vbs` to launch without a console window, or run `pip install pyinstaller` followed by `python build_exe.py` to build your own standalone `.exe`.)*
 
-1. Clone the repository and install dependencies:
+#### macOS and Linux
 
 ```bash
 git clone https://github.com/cemgx/localmill.git
@@ -56,25 +60,12 @@ cd localmill
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-2. Install FFmpeg (for video and audio tools):
-
-```bash
-# macOS
-brew install ffmpeg
-
-# Ubuntu / Debian
-sudo apt install ffmpeg
-```
-
-3. Run the app:
-
-```bash
 python3 app.py
 ```
 
-> **Tip:** If you prefer opening Localmill in your regular browser instead of the desktop window, start it with `LV_BROWSER_ONLY=1 python app.py` (or `$env:LV_BROWSER_ONLY="1"; python app.py` in PowerShell).
+Install FFmpeg if you need the video and audio tools (`brew install ffmpeg` on macOS, `sudo apt install ffmpeg` on Ubuntu/Debian).
+
+> **Tip:** To open Localmill in your regular web browser instead of the desktop window, start it with `LV_BROWSER_ONLY=1 python app.py` (or `$env:LV_BROWSER_ONLY="1"; python app.py` in PowerShell).
 
 ---
 
