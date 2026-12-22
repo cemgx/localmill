@@ -9,7 +9,10 @@ let CURRENT_TOOL = null;
 let SELECTED_FILES = [];
 let RUN_SEQ = 0;
 let FFMPEG_OK = true;
+let NATIVE_DIALOGS = true;
+let PICKING_DIALOG = false;
 let FAVORITES = new Set(JSON.parse(localStorage.getItem("lv_favorites") || "[]"));
+const CARD_NODES = new Map();
 
 // Crisp Inline SVG Icons (100% offline)
 const ICONS = {
@@ -868,32 +871,32 @@ async function apiPost(url, body) {
 }
 
 function revealPath(path) {
-  if (window.pywebview?.api?.reveal_in_explorer) {
-    window.pywebview.api.reveal_in_explorer(path);
-  } else {
-    apiPost("/api/fs/reveal", { path }).catch(() => {});
-  }
+  apiPost("/api/fs/reveal", { path }).catch(() => {});
 }
 
 function openFile(path) {
-  if (window.pywebview?.api?.open_file) {
-    window.pywebview.api.open_file(path);
-  } else {
-    apiPost("/api/fs/open", { path }).catch(() => {});
-  }
+  apiPost("/api/fs/open", { path }).catch(() => {});
 }
 
 async function pickOutputFolder() {
-  if (window.pywebview?.api?.pick_folder) {
-    const dir = await window.pywebview.api.pick_folder();
-    if (dir) {
-      OUTPUT_DIR = dir;
-      localStorage.setItem("lv_output_dir", dir);
+  if (!NATIVE_DIALOGS) {
+    revealPath(OUTPUT_DIR);
+    return;
+  }
+  if (PICKING_DIALOG) return;
+  PICKING_DIALOG = true;
+  try {
+    const res = await apiPost("/api/dialog/folder", { initial_dir: OUTPUT_DIR });
+    if (res.folder) {
+      OUTPUT_DIR = res.folder;
+      localStorage.setItem("lv_output_dir", res.folder);
       updateOutPathHint();
       toast(T().outputUpdated, "success");
     }
-  } else {
+  } catch {
     revealPath(OUTPUT_DIR);
+  } finally {
+    PICKING_DIALOG = false;
   }
 }
 
@@ -921,11 +924,11 @@ function updateCounts() {
   });
 }
 
-function updateThemeIcon(theme) {
+function updateThemeIcon(theme, syncNative = true) {
   const svg = $("#themeIcon");
   if (svg) svg.innerHTML = theme === "dark" ? ICONS.sun : ICONS.moon;
-  if (window.pywebview?.api?.set_window_theme) {
-    window.pywebview.api.set_window_theme(theme);
+  if (syncNative) {
+    apiPost("/api/window/theme", { theme }).catch(() => {});
   }
 }
 
@@ -933,9 +936,6 @@ function applyLanguageUI() {
   const t = T();
   document.documentElement.lang = LANG;
   document.title = t.windowTitle;
-  if (window.pywebview?.api?.set_title) {
-    window.pywebview.api.set_title(t.windowTitle);
-  }
 
   $("#brandHome").title = t.brandHomeTitle;
   $("#searchInput").placeholder = t.searchPlaceholder;
@@ -976,57 +976,27 @@ function toggleLanguage() {
   applyLanguageUI();
 }
 
-// Render Tools Grid (GPU smooth, zero layout thrash)
-function renderGrid(animate = false) {
-  const q = normalizeSearch(SEARCH_Q.trim());
+// Build card DOM nodes once and reuse them for instant <1ms filtering & TR/EN switching
+function ensureCardNodes() {
+  if (CARD_NODES.size === TOOLS.length) return;
   const grid = $("#toolsGrid");
-  const t = T();
-
-  const filtered = TOOLS.filter((tool) => {
-    if (ACTIVE_CAT === "favorites" && !FAVORITES.has(tool.id)) return false;
-    else if (ACTIVE_CAT !== "all" && ACTIVE_CAT !== "favorites" && tool.cat !== ACTIVE_CAT) return false;
-    if (!q) return true;
-    const hay = normalizeSearch(
-      `${tool.title.tr} ${tool.title.en} ${tool.desc.tr} ${tool.desc.en} ${tool.keywords} ${t.badges[tool.cat]}`
-    );
-    return hay.includes(q);
-  });
-
-  // Sort favorites to top when viewing "All" without search
-  if (ACTIVE_CAT === "all" && !q && FAVORITES.size > 0) {
-    filtered.sort((a, b) => Number(FAVORITES.has(b.id)) - Number(FAVORITES.has(a.id)));
-  }
-
-  const empty = $("#emptyState");
-  if (filtered.length === 0) {
-    grid.innerHTML = "";
-    empty.classList.remove("hidden");
-    const isFavEmpty = ACTIVE_CAT === "favorites" && !q;
-    $("#emptyTitle").textContent = isFavEmpty ? t.emptyFavTitle : t.emptyTitle;
-    $("#emptyDesc").textContent = isFavEmpty ? t.emptyFavDesc : t.emptyDesc;
-    return;
-  }
-  empty.classList.add("hidden");
-
   const frag = document.createDocumentFragment();
-  filtered.forEach((tool, idx) => {
-    const isFav = FAVORITES.has(tool.id);
+  TOOLS.forEach((tool) => {
     const card = document.createElement("article");
-    card.className = animate ? "tool-card animate-in" : "tool-card";
-    if (animate) card.style.animationDelay = `${Math.min(idx * 16, 180)}ms`;
+    card.className = "tool-card";
+    card.dataset.toolId = tool.id;
     card.innerHTML = `
       <div class="card-top">
         <div class="card-icon cat-${tool.cat}">${ICONS[tool.icon] || ICONS.shield}</div>
         <div class="card-top-right">
-          <span class="card-badge">${escapeHtml(t.badges[tool.cat])}</span>
-          <button type="button" class="fav-btn ${isFav ? "is-fav" : ""}" aria-label="Favorite">${isFav ? "★" : "☆"}</button>
+          <span class="card-badge"></span>
+          <button type="button" class="fav-btn" aria-label="Favorite"></button>
         </div>
       </div>
-      <div class="card-title">${escapeHtml(L(tool.title))}</div>
-      <div class="card-desc">${escapeHtml(L(tool.desc))}</div>
+      <div class="card-title"></div>
+      <div class="card-desc"></div>
     `;
 
-    // Cache bounding rect on mouseenter + rAF throttle for zero layout thrashing
     let rect = null;
     let rafId = 0;
     card.addEventListener("mouseenter", () => { rect = card.getBoundingClientRect(); });
@@ -1059,11 +1029,78 @@ function renderGrid(animate = false) {
     });
 
     card.addEventListener("click", () => openToolModal(tool));
+
+    CARD_NODES.set(tool.id, {
+      el: card,
+      badge: card.querySelector(".card-badge"),
+      favBtn: card.querySelector(".fav-btn"),
+      title: card.querySelector(".card-title"),
+      desc: card.querySelector(".card-desc"),
+    });
     frag.appendChild(card);
   });
-
-  grid.innerHTML = "";
   grid.appendChild(frag);
+}
+
+// Render Tools Grid (in-place DOM reuse: instant, zero flicker, zero layout thrash)
+function renderGrid(animate = false) {
+  ensureCardNodes();
+  const q = normalizeSearch(SEARCH_Q.trim());
+  const t = T();
+  const visibleIds = [];
+
+  TOOLS.forEach((tool, baseIdx) => {
+    const node = CARD_NODES.get(tool.id);
+    const isFav = FAVORITES.has(tool.id);
+
+    // Update text & favorite state in-place
+    const badgeText = t.badges[tool.cat];
+    if (node.badge.textContent !== badgeText) node.badge.textContent = badgeText;
+    const titleText = L(tool.title);
+    if (node.title.textContent !== titleText) node.title.textContent = titleText;
+    const descText = L(tool.desc);
+    if (node.desc.textContent !== descText) node.desc.textContent = descText;
+    node.favBtn.classList.toggle("is-fav", isFav);
+    const star = isFav ? "★" : "☆";
+    if (node.favBtn.textContent !== star) node.favBtn.textContent = star;
+
+    let show = true;
+    if (ACTIVE_CAT === "favorites") show = isFav;
+    else if (ACTIVE_CAT !== "all") show = tool.cat === ACTIVE_CAT;
+    if (show && q) {
+      const hay = normalizeSearch(
+        `${tool.title.tr} ${tool.title.en} ${tool.desc.tr} ${tool.desc.en} ${tool.keywords} ${badgeText}`
+      );
+      show = hay.includes(q);
+    }
+
+    node.el.classList.toggle("hidden", !show);
+    if (show) {
+      // Pin favorites first via CSS order (zero DOM node detaching!)
+      node.el.style.order = (ACTIVE_CAT === "all" && !q && isFav) ? String(baseIdx - 1000) : String(baseIdx);
+      if (animate) {
+        node.el.classList.remove("animate-in");
+        node.el.style.animationDelay = `${Math.min(visibleIds.length * 14, 150)}ms`;
+      }
+      visibleIds.push(tool.id);
+    }
+  });
+
+  if (animate && visibleIds.length) {
+    requestAnimationFrame(() => {
+      visibleIds.forEach((id) => CARD_NODES.get(id)?.el.classList.add("animate-in"));
+    });
+  }
+
+  const empty = $("#emptyState");
+  if (visibleIds.length === 0) {
+    empty.classList.remove("hidden");
+    const isFavEmpty = ACTIVE_CAT === "favorites" && !q;
+    $("#emptyTitle").textContent = isFavEmpty ? t.emptyFavTitle : t.emptyTitle;
+    $("#emptyDesc").textContent = isFavEmpty ? t.emptyFavDesc : t.emptyDesc;
+  } else {
+    empty.classList.add("hidden");
+  }
 }
 
 // Modal Workspace
@@ -1278,15 +1315,23 @@ function setupDropzone(dz, modalBody, tool) {
   const input = dz.querySelector("#hiddenFileInput");
 
   dz.addEventListener("click", async () => {
-    if (window.pywebview?.api?.pick_files) {
-      const picked = await window.pywebview.api.pick_files(
-        !!tool.multiple,
-        tool.filter || T().allFilesFilter,
-        T().allFilesFilter
-      );
-      if (picked && picked.length) addPickedFiles(picked, tool);
-    } else {
+    if (!NATIVE_DIALOGS) {
       input.click();
+      return;
+    }
+    if (PICKING_DIALOG) return;
+    PICKING_DIALOG = true;
+    try {
+      const res = await apiPost("/api/dialog/files", {
+        multiple: !!tool.multiple,
+        filter: tool.filter || T().allFilesFilter,
+        all_files_label: T().allFilesFilter,
+      });
+      if (res.files?.length) addPickedFiles(res.files, tool);
+    } catch {
+      input.click();
+    } finally {
+      PICKING_DIALOG = false;
     }
   });
 
@@ -1808,7 +1853,11 @@ async function checkSystemCapabilities() {
     if (!res.ok) return;
     const data = await res.json();
     FFMPEG_OK = !!data.ffmpeg;
+    NATIVE_DIALOGS = !!data.native_dialogs;
     $("#ffmpegBanner").classList.toggle("hidden", FFMPEG_OK);
+    // Sync native Windows titlebar once window HWND is ready
+    const theme = document.documentElement.getAttribute("data-theme") || "dark";
+    apiPost("/api/window/theme", { theme }).catch(() => {});
   } catch {}
 }
 
@@ -1816,7 +1865,7 @@ async function checkSystemCapabilities() {
 document.addEventListener("DOMContentLoaded", () => {
   const savedTheme = localStorage.getItem("lv_theme") || "dark";
   document.documentElement.setAttribute("data-theme", savedTheme);
-  updateThemeIcon(savedTheme);
+  updateThemeIcon(savedTheme, false);
 
   $("#themeBtn").addEventListener("click", () => {
     const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
@@ -1890,14 +1939,6 @@ document.addEventListener("DOMContentLoaded", () => {
         syncSearchClear();
         renderGrid(false);
       }
-    }
-  });
-
-  // Sync window title & theme once PyWebView JS bridge finishes injecting
-  window.addEventListener("pywebviewready", () => {
-    updateThemeIcon(document.documentElement.getAttribute("data-theme") || "dark");
-    if (window.pywebview?.api?.set_title) {
-      window.pywebview.api.set_title(T().windowTitle);
     }
   });
 

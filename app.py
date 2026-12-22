@@ -14,8 +14,7 @@ import subprocess
 import webbrowser
 from pathlib import Path
 
-# Under pythonw.exe (no console), sys.stdout / sys.stderr are None.
-# Redirecting them early prevents Flask/Werkzeug/Click/logging stalls or crashes.
+# Under pythonw.exe / PyInstaller --windowed, sys.stdout and sys.stderr are None.
 if sys.stdout is None:
     sys.stdout = open(os.devnull, "w", encoding="utf-8")
 if sys.stderr is None:
@@ -25,6 +24,7 @@ from flask import Flask, render_template, request, jsonify, send_file, abort
 from werkzeug.serving import make_server
 
 import engines
+import win_dialogs
 
 APP_NAME = "Localmill"
 if getattr(sys, "frozen", False):
@@ -34,6 +34,8 @@ else:
 ICON_PATH = os.path.join(BASE_DIR, "assets", "localmill.ico")
 SESSION_TOKEN = secrets.token_hex(16)
 TEMP_UPLOAD_DIR = tempfile.mkdtemp(prefix="localmill_")
+WINDOW_HWND: int = 0
+_DIALOG_LOCK = threading.Lock()
 
 
 def _get_desktop_dir() -> str:
@@ -79,6 +81,7 @@ app = Flask(
     static_folder=os.path.join(BASE_DIR, "static"),
 )
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024 * 1024  # 8 GB local limit
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 3600
 
 
 def register_file(path: str):
@@ -146,17 +149,13 @@ def _open_file_os(path: str) -> bool:
     return True
 
 
-def _apply_windows_titlebar_theme(window, dark: bool):
-    if os.name != "nt" or not window:
+def _apply_titlebar_theme_hwnd(hwnd: int, dark: bool):
+    """Apply Windows 10/11 dark/light titlebar using pure Win32 ctypes (never touches .NET/WinForms)."""
+    if os.name != "nt" or not hwnd:
         return
     try:
-        native = getattr(window, "native", None)
-        if not native:
-            return
-        hwnd = native.Handle.ToInt64() if hasattr(native.Handle, "ToInt64") else int(native.Handle)
         val = ctypes.c_int(1 if dark else 0)
         dwmapi = ctypes.windll.dwmapi
-        # Attribute 20 works on Windows 10 20H1+ & Windows 11; 19 is older Win10 fallback
         res = dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 20, ctypes.byref(val), ctypes.sizeof(val))
         if res != 0:
             dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 19, ctypes.byref(val), ctypes.sizeof(val))
@@ -186,7 +185,70 @@ def api_system():
         "ok": True,
         "ffmpeg": engines.has_ffmpeg(),
         "platform": sys.platform,
+        "native_dialogs": os.name == "nt",
     })
+
+
+@app.route("/api/window/theme", methods=["POST"])
+def api_window_theme():
+    require_token()
+    theme = (request.get_json(silent=True) or {}).get("theme", "dark")
+    _apply_titlebar_theme_hwnd(WINDOW_HWND, theme == "dark")
+    return jsonify({"ok": True})
+
+
+@app.route("/api/dialog/files", methods=["POST"])
+def api_dialog_files():
+    """Open native Windows file picker in a dedicated Win32 STA thread (zero GIL/WinForms deadlock)."""
+    require_token()
+    if os.name != "nt":
+        return jsonify({"ok": False, "unsupported": True}), 501
+    if not _DIALOG_LOCK.acquire(blocking=False):
+        return jsonify({"ok": True, "files": [], "busy": True})
+    try:
+        payload = request.get_json(silent=True) or {}
+        multiple = bool(payload.get("multiple", True))
+        filter_str = payload.get("filter") or "All Files (*.*)"
+        all_label = payload.get("all_files_label") or "All Files (*.*)"
+        paths = win_dialogs.pick_files_native(
+            multiple=multiple,
+            filter_str=filter_str,
+            all_files_label=all_label,
+            title=APP_NAME,
+        )
+        items = []
+        for p in paths:
+            if os.path.isfile(p):
+                register_file(p)
+                items.append({
+                    "path": p,
+                    "name": os.path.basename(p),
+                    "size": os.path.getsize(p),
+                    "meta": engines.inspect_file(p),
+                })
+        return jsonify({"ok": True, "files": items})
+    finally:
+        _DIALOG_LOCK.release()
+
+
+@app.route("/api/dialog/folder", methods=["POST"])
+def api_dialog_folder():
+    """Open native Windows modern folder picker via COM STA ctypes."""
+    require_token()
+    if os.name != "nt":
+        return jsonify({"ok": False, "unsupported": True}), 501
+    if not _DIALOG_LOCK.acquire(blocking=False):
+        return jsonify({"ok": True, "folder": "", "busy": True})
+    try:
+        payload = request.get_json(silent=True) or {}
+        init_dir = payload.get("initial_dir") or DEFAULT_OUTPUT_DIR
+        folder = win_dialogs.pick_folder_native(initial_dir=init_dir, title=APP_NAME)
+        if folder and os.path.isdir(folder):
+            ALLOWED_DIRS.add(os.path.abspath(folder))
+            return jsonify({"ok": True, "folder": folder})
+        return jsonify({"ok": True, "folder": ""})
+    finally:
+        _DIALOG_LOCK.release()
 
 
 @app.route("/api/upload", methods=["POST"])
@@ -214,7 +276,6 @@ def api_upload():
 
 @app.route("/api/register", methods=["POST"])
 def api_register():
-    """Register native local paths (e.g. from PyWebView drag-and-drop) for preview & processing."""
     require_token()
     payload = request.get_json(silent=True) or {}
     paths = payload.get("paths") or []
@@ -269,7 +330,6 @@ def api_reveal():
     if not path:
         return jsonify({"ok": False}), 400
     if not is_path_allowed(path) and os.path.abspath(path) != os.path.abspath(DEFAULT_OUTPUT_DIR):
-        # Allow revealing the user's chosen output folder even before files exist
         if os.path.isdir(path):
             ALLOWED_DIRS.add(os.path.abspath(path))
         else:
@@ -287,72 +347,40 @@ def api_open():
     return jsonify({"ok": False}), 404
 
 
-class DesktopAPI:
-    def __init__(self):
-        self.window = None
+def _harden_edgechromium():
+    """
+    Prevent WinForms UI thread <-> Python GIL stalls in pywebview's EdgeChrome:
+    - Detach per-request WebResourceRequested / WebResourceResponseReceived hooks
+      so WebView2 loads fonts, CSS, JS, API calls, and media streams natively in C++
+      without acquiring Python's GIL on the UI thread.
+    - Skip inject_pywebview JS bridge injection (Localmill communicates solely over
+      non-blocking loopback HTTP, eliminating synchronous Invoke/evaluate_js deadlocks).
+    """
+    if os.name != "nt":
+        return
+    try:
+        from webview.platforms import edgechromium as ec
 
-    def pick_files(self, multiple=True, filter_str="All Files (*.*)", all_files_label="All Files (*.*)"):
-        if not self.window:
-            return []
-        import webview
-        dlg_enum = getattr(webview, "FileDialog", None)
-        open_dlg = dlg_enum.OPEN if dlg_enum else webview.OPEN_DIALOG
-        if filter_str and "(*.*)" not in filter_str:
-            file_types = (filter_str, all_files_label)
-        else:
-            file_types = (filter_str or all_files_label,)
-        result = self.window.create_file_dialog(
-            open_dlg,
-            directory=os.path.expanduser("~"),
-            allow_multiple=bool(multiple),
-            file_types=file_types,
-        )
-        if not result:
-            return []
-        items = []
-        for p in result:
-            if os.path.isfile(p):
-                register_file(p)
-                items.append({
-                    "path": p,
-                    "name": os.path.basename(p),
-                    "size": os.path.getsize(p),
-                    "meta": engines.inspect_file(p),
-                })
-        return items
+        orig_ready = ec.EdgeChrome.on_webview_ready
 
-    def pick_folder(self):
-        if not self.window:
-            return ""
-        import webview
-        dlg_enum = getattr(webview, "FileDialog", None)
-        folder_dlg = dlg_enum.FOLDER if dlg_enum else webview.FOLDER_DIALOG
-        init_dir = DEFAULT_OUTPUT_DIR if os.path.isdir(DEFAULT_OUTPUT_DIR) else os.path.expanduser("~")
-        result = self.window.create_file_dialog(folder_dlg, directory=init_dir)
-        if result and len(result) > 0:
-            folder = result[0]
-            ALLOWED_DIRS.add(os.path.abspath(folder))
-            return folder
-        return ""
+        def _fast_ready(self, sender, args):
+            orig_ready(self, sender, args)
+            if args.IsSuccess:
+                try:
+                    sender.CoreWebView2.WebResourceRequested -= self.on_web_resource_request
+                    sender.CoreWebView2.WebResourceResponseReceived -= self.on_web_resource_response
+                except Exception:
+                    pass
 
-    def reveal_in_explorer(self, path):
-        if path:
-            ALLOWED_DIRS.add(os.path.abspath(path if os.path.isdir(path) else os.path.dirname(path)))
-            _reveal_path_os(path)
+        def _fast_nav_completed(self, sender, _):
+            url = str(sender.Source)
+            self.url = None if self.ishtml else url
+            self.pywebview_window.events.loaded.set()
 
-    def open_file(self, path):
-        if path:
-            _open_file_os(path)
-
-    def set_window_theme(self, theme):
-        _apply_windows_titlebar_theme(self.window, theme == "dark")
-
-    def set_title(self, title):
-        if self.window and title:
-            try:
-                self.window.set_title(str(title))
-            except Exception:
-                pass
+        ec.EdgeChrome.on_webview_ready = _fast_ready
+        ec.EdgeChrome.on_navigation_completed = _fast_nav_completed
+    except Exception:
+        pass
 
 
 def start_local_server():
@@ -369,7 +397,6 @@ def start_local_server():
     thread.start()
     ready.wait(timeout=3.0)
 
-    # Confirm loopback socket accepts connections before opening WebView
     for _ in range(25):
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.2):
@@ -382,18 +409,22 @@ def start_local_server():
 
 
 def main():
+    global WINDOW_HWND
+
     if os.environ.get("LV_SMOKE_TEST") == "1":
-        # Internal frozen-bundle self-test (verifies templates, engines, and webview runtime)
         client = app.test_client()
         assert client.get("/").status_code == 200
         assert client.get("/api/health").status_code == 200
+        assert client.get("/static/icon.svg").status_code == 200
+        assert client.get("/static/fonts/montserrat-latin-700.woff2").status_code == 200
         engines._fitz()
         engines._pil()
         engines._qrcode()
         engines._crypto()
+        assert win_dialogs.build_win32_filter("PDF (*.pdf)").startswith("PDF (*.pdf)\0*.pdf\0")
         import webview  # noqa: F401
         if os.name == "nt":
-            from webview.platforms import edgechromium  # noqa: F401
+            _harden_edgechromium()
         flag = os.environ.get("LV_SMOKE_OUT")
         if flag:
             with open(flag, "w", encoding="utf-8") as f:
@@ -403,7 +434,6 @@ def main():
     server, server_thread, port = start_local_server()
     url = f"http://127.0.0.1:{port}"
 
-    # Support headless/browser mode via env var (useful for testing or systems without WebView)
     if os.environ.get("LV_BROWSER_ONLY") == "1":
         webbrowser.open(url)
         try:
@@ -412,32 +442,35 @@ def main():
             server.shutdown()
         return
 
-    api = DesktopAPI()
     try:
         import webview
+        _harden_edgechromium()
 
         storage_dir = _get_storage_dir()
         window = webview.create_window(
             title=APP_NAME,
             url=url,
-            js_api=api,
             width=1280,
             height=840,
             min_size=(920, 620),
             background_color="#0b0d11",
         )
-        api.window = window
 
         def _on_shown():
-            _apply_windows_titlebar_theme(window, True)
-            # Warm up FFmpeg detection off the UI thread after window appears
+            global WINDOW_HWND
+            try:
+                native = getattr(window, "native", None)
+                if native is not None:
+                    h = native.Handle
+                    WINDOW_HWND = int(h.ToInt64()) if hasattr(h, "ToInt64") else int(h)
+                    _apply_titlebar_theme_hwnd(WINDOW_HWND, True)
+            except Exception:
+                pass
             threading.Thread(target=engines.has_ffmpeg, daemon=True).start()
 
         def _on_closed():
-            try:
-                server.shutdown()
-            except Exception:
-                pass
+            # Never block the WinForms UI thread while shutting down HTTP server
+            threading.Thread(target=server.shutdown, daemon=True).start()
 
         window.events.shown += _on_shown
         window.events.closed += _on_closed
