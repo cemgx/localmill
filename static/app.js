@@ -44,8 +44,7 @@ const ICONS = {
 // Bilingual UI strings (TR & EN)
 const UI = {
   tr: {
-    windowTitle: `${APP_NAME} — %100 Çevrimdışı Yerel Araçlar`,
-    brandSub: "%100 Çevrimdışı • Yerel Motor",
+    windowTitle: APP_NAME,
     brandHomeTitle: "Ana sayfa",
     searchPlaceholder: "Araç ara... (örn: pdf birleştir, mp4 kırp, exif, zip)",
     outputDir: "Çıktı Klasörü",
@@ -132,8 +131,7 @@ const UI = {
     },
   },
   en: {
-    windowTitle: `${APP_NAME} — 100% Offline Local Toolkit`,
-    brandSub: "100% Offline • Local Engine",
+    windowTitle: APP_NAME,
     brandHomeTitle: "Home",
     searchPlaceholder: "Search tools... (e.g. merge pdf, trim mp4, exif, zip)",
     outputDir: "Output Folder",
@@ -939,7 +937,6 @@ function applyLanguageUI() {
     window.pywebview.api.set_title(t.windowTitle);
   }
 
-  $("#brandSubText").textContent = t.brandSub;
   $("#brandHome").title = t.brandHomeTitle;
   $("#searchInput").placeholder = t.searchPlaceholder;
   $("#outputDirLabel").textContent = t.outputDir;

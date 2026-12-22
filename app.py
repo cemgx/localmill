@@ -418,7 +418,7 @@ def main():
 
         storage_dir = _get_storage_dir()
         window = webview.create_window(
-            title=f"{APP_NAME} — 100% Offline Local Toolkit",
+            title=APP_NAME,
             url=url,
             js_api=api,
             width=1280,

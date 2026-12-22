@@ -1,4 +1,4 @@
-# Localmill
+<h1><img src="static/icon.svg" width="36" height="36" align="absmiddle" alt="Localmill" />&nbsp; Localmill</h1>
 
 Localmill is an offline desktop toolbox for everyday PDF, video, audio, image, and privacy tasks. Everything runs directly on your machine - no file uploads, no size caps, no accounts, and no network requests.
 

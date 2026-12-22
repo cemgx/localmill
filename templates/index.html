@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_name }}</title>
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="stylesheet" href="/static/style.css" />
   <script>
     window.__LV_TOKEN__ = "{{ session_token }}";
@@ -17,18 +18,9 @@
   <header class="topbar">
     <div class="brand" id="brandHome" role="button" tabindex="0">
       <div class="brand-logo" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 2L4 5v6c0 5.55 3.84 10.74 8 12 4.16-1.26 8-6.45 8-12V5l-8-3z"/>
-          <path d="M9 12l2 2 4-4"/>
-        </svg>
+        <img src="/static/icon.svg" alt="Localmill" />
       </div>
-      <div class="brand-text">
-        <div class="brand-title" id="brandTitle">{{ app_name }}</div>
-        <div class="brand-sub">
-          <span class="pulse-dot" aria-hidden="true"></span>
-          <span id="brandSubText">%100 Çevrimdışı • Yerel Motor</span>
-        </div>
-      </div>
+      <div class="brand-title" id="brandTitle">{{ app_name }}</div>
     </div>
 
     <div class="search-wrap">
