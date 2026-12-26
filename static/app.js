@@ -1311,7 +1311,7 @@ function renderStandardWorkspace(tool) {
   body.appendChild(resArea);
 }
 
-function setupDropzone(dz, modalBody, tool) {
+function setupDropzone(dz, _modalBody, tool) {
   const input = dz.querySelector("#hiddenFileInput");
 
   dz.addEventListener("click", async () => {
@@ -1327,6 +1327,7 @@ function setupDropzone(dz, modalBody, tool) {
         filter: tool.filter || T().allFilesFilter,
         all_files_label: T().allFilesFilter,
       });
+      if (!CURRENT_TOOL || CURRENT_TOOL.id !== tool.id) return;
       if (res.files?.length) addPickedFiles(res.files, tool);
     } catch {
       input.click();
@@ -1339,26 +1340,40 @@ function setupDropzone(dz, modalBody, tool) {
     if (input.files.length) await uploadDroppedFiles(Array.from(input.files), tool);
     input.value = "";
   });
+}
 
-  // Allow drag-and-drop anywhere on the dropzone or modal body
-  const handleDragOver = (e) => {
+function initModalDragAndDrop() {
+  const modalBody = $("#modalBody");
+
+  // Prevent browser/WebView2 from navigating to a dropped file if dropped outside modal
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => e.preventDefault());
+
+  modalBody.addEventListener("dragover", (e) => {
+    if (!CURRENT_TOOL || CURRENT_TOOL.noFiles) return;
     e.preventDefault();
-    dz.classList.add("dragover");
-  };
-  const handleDragLeave = (e) => {
-    if (!modalBody.contains(e.relatedTarget)) dz.classList.remove("dragover");
-  };
-  const handleDrop = async (e) => {
+    $("#dropzone")?.classList.add("dragover");
+  });
+
+  modalBody.addEventListener("dragleave", (e) => {
+    if (!modalBody.contains(e.relatedTarget)) {
+      $("#dropzone")?.classList.remove("dragover");
+    }
+  });
+
+  modalBody.addEventListener("drop", async (e) => {
+    if (!CURRENT_TOOL || CURRENT_TOOL.noFiles) return;
     e.preventDefault();
-    dz.classList.remove("dragover");
+    $("#dropzone")?.classList.remove("dragover");
+    const tool = CURRENT_TOOL;
     const dropped = Array.from(e.dataTransfer?.files || []);
     if (!dropped.length) return;
 
     const nativePaths = dropped.map((f) => f.pywebviewFullPath).filter(Boolean);
     if (nativePaths.length === dropped.length) {
-      // Register native paths with backend so /api/stream preview & inspect_file work!
       try {
         const res = await apiPost("/api/register", { paths: tool.multiple ? nativePaths : [nativePaths[0]] });
+        if (!CURRENT_TOOL || CURRENT_TOOL.id !== tool.id) return;
         if (res.files?.length) {
           addPickedFiles(res.files, tool);
           return;
@@ -1366,11 +1381,7 @@ function setupDropzone(dz, modalBody, tool) {
       } catch {}
     }
     await uploadDroppedFiles(dropped, tool);
-  };
-
-  modalBody.addEventListener("dragover", handleDragOver);
-  modalBody.addEventListener("dragleave", handleDragLeave);
-  modalBody.addEventListener("drop", handleDrop);
+  });
 }
 
 async function uploadDroppedFiles(fileObjs, tool) {
@@ -1386,6 +1397,7 @@ async function uploadDroppedFiles(fileObjs, tool) {
     });
     const data = await res.json();
     if (!data.ok) throw new Error(data.error || T().uploadFailed);
+    if (!CURRENT_TOOL || CURRENT_TOOL.id !== tool.id) return;
     addPickedFiles(data.files, tool);
   } catch (err) {
     toast(err.message, "error");
@@ -1922,6 +1934,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e.target.id === "modalBackdrop") closeToolModal();
   });
   $("#runBtn").addEventListener("click", runCurrentTool);
+  initModalDragAndDrop();
 
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
